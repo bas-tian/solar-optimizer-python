@@ -58,3 +58,54 @@ class DayAheadOptimizationResult(BaseModel):
     p_discharge: List[float]
     p_export: List[float]
     soc: List[float]
+
+class IntradayOptimizationRequest(BaseModel):
+    bidding_zone: str = Field(..., example="10YRO-TEL------P")
+
+    # Momentul la care rulezi re-optimizarea (intraday)
+    now: str = Field(..., example="2025-11-11T12:15:00+00:00")
+
+    # Timestamps pentru orizontul rămas (de la 'now' încolo)
+    timestamps: List[str] = Field(
+        ...,
+        description="Timestamps ISO pentru fiecare pas de timp, de la now la finalul orizontului",
+    )
+
+    # Prețuri intraday pentru aceleași timestamps
+    prices: List[float] = Field(
+        ..., description="Prețuri intraday (EUR/MWh) pentru fiecare timestamp"
+    )
+
+    # Profil PV forecast pentru orizontul rămas
+    pv_profile: List[float] = Field(
+        ..., description="Profil PV forecast aliniat cu timestamps (kW)"
+    )
+
+    battery: BatteryParams
+
+    soc_current: float = Field(
+        ...,
+        description="SOC curent la momentul 'now' (aceleași unități ca soc_min/soc_max)",
+    )
+
+    delta_t_hours: Optional[float] = Field(
+        None,
+        description="Dacă e null, se calculează din diferența dintre primele două timestamps",
+    )
+
+
+class IntradayOptimizationResult(BaseModel):
+    bidding_zone: str
+    now: str
+    delta_t_hours: float
+
+    timestamps: List[str]
+
+    prices: List[float]
+    pv_profile: List[float]
+
+    objective_value: float
+    p_charge: List[float]
+    p_discharge: List[float]
+    p_export: List[float]
+    soc: List[float]

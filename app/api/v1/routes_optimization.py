@@ -5,10 +5,13 @@ from app.schemas.optimization import (
     OptimizationResult,
     DayAheadOptimizationRequest,
     DayAheadOptimizationResult,
+    IntradayOptimizationRequest,
+    IntradayOptimizationResult,
 )
 from app.models.optimization import (
     optimize_battery_operation,
     run_dayahead_optimization,
+    run_intraday_optimization,
 )
 
 router = APIRouter()
@@ -32,3 +35,11 @@ async def optimize_dayahead_endpoint(payload: DayAheadOptimizationRequest):
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+@router.post("/optimize/intraday", response_model=IntradayOptimizationResult)
+async def optimize_intraday(payload: IntradayOptimizationRequest):
+    try:
+        return run_intraday_optimization(payload)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Unexpected error: {e}")
+

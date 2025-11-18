@@ -17,8 +17,11 @@ from datetime import datetime, timedelta
 from app.entsoe.client import get_day_ahead_series
 from app.schemas.optimization import (
     OptimizationRequest,
+    OptimizationResult,
     DayAheadOptimizationRequest,
     DayAheadOptimizationResult,
+    IntradayOptimizationRequest,
+    IntradayOptimizationResult,
 )
 
 
@@ -241,6 +244,91 @@ def run_dayahead_optimization(payload: DayAheadOptimizationRequest) -> DayAheadO
         p_export=raw_result["p_export"],
         soc=raw_result["soc"],
     )
+
+def run_intraday_optimization(
+    payload: IntradayOptimizationRequest,
+) -> IntradayOptimizationResult:
+    """
+    Intraday re-optimization:
+      - primește direct timestamps + prețuri intraday + pv_profile
+      - folosește SOC curent (soc_current) ca stare inițială
+      - folosește același MILP core (optimize_battery_operation)
+    """
+
+    # 1) Parse timestamps
+    try:
+        ts_datetimes = [datetime.fromisoformat(ts) for ts in payload.timestamps]
+    except Exception as e:
+        raise ValueError(f"Nu pot parsa unul din timestamps: {e}")
+
+    n = len(ts_datetimes)
+    if n == 0:
+        raise ValueError("Intraday: nu ai niciun timestamp în request")
+
+    if len(payload.prices) != n:
+        raise ValueError(
+            f"Intraday: lungimile nu se potrivesc: {n} timestamps, "
+            f"{len(payload.prices)} prices."
+        )
+
+    # 2) Align pv_profile la lungimea prețurilor
+    pv = list(payload.pv_profile)
+    n_pv = len(pv)
+
+    if n_pv != n:
+        diff = abs(n_pv - n)
+        # poți ajusta pragul după gust
+        if diff > 4:
+            raise ValueError(
+                f"Intraday: diferență prea mare între pv_profile ({n_pv}) și prices ({n})."
+            )
+
+        if n_pv > n:
+            pv = pv[:n]
+        else:
+            last_val = pv[-1] if pv else 0.0
+            pv = pv + [last_val] * (n - n_pv)
+
+    # 3) delta_t_hours
+    if payload.delta_t_hours is None:
+        if n > 1:
+            delta_t_hours = (ts_datetimes[1] - ts_datetimes[0]).total_seconds() / 3600.0
+        else:
+            delta_t_hours = 1.0
+    else:
+        delta_t_hours = float(payload.delta_t_hours)
+
+    # 4) Construim un BatteryParams cu soc_init = soc_current
+    battery = payload.battery.copy()
+    battery.soc_init = payload.soc_current
+
+    # 5) Construim request-ul intern pentru MILP
+    opt_req = OptimizationRequest(
+        prices=list(payload.prices),
+        pv_profile=pv,
+        battery=battery,
+        delta_t_hours=delta_t_hours,
+    )
+
+    raw_result = optimize_battery_operation(opt_req)
+
+    # 6) Pregătim răspunsul
+    timestamps_iso = [ts.isoformat() for ts in ts_datetimes]
+
+    return IntradayOptimizationResult(
+        bidding_zone=payload.bidding_zone,
+        now=payload.now,
+        delta_t_hours=delta_t_hours,
+        timestamps=timestamps_iso,
+        prices=list(payload.prices),
+        pv_profile=pv,
+        objective_value=raw_result["objective_value"],
+        p_charge=raw_result["p_charge"],
+        p_discharge=raw_result["p_discharge"],
+        p_export=raw_result["p_export"],
+        soc=raw_result["soc"],
+    )
+
 
 
 
