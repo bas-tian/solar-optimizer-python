@@ -1,0 +1,111 @@
+# ---------------------
+# Python
+# ---------------------
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.dll
+*.log
+*.pot
+
+# Environment
+.env
+.env.*
+*.env
+.venv/
+venv/
+ENV/
+env/
+
+# Dependencies
+pip-wheel-metadata/
+pip-log.txt
+
+# Byte-compiled / optimized / DLL files
+*.egg-info/
+.eggs/
+*.egg
+dist/
+build/
+
+# Coverage / testing
+.coverage
+.cache/
+htmlcov/
+pytest_cache/
+
+# Jupyter notebooks
+.ipynb_checkpoints/
+*.ipynb
+
+# ---------------------
+# FastAPI / Project
+# ---------------------
+# Compiled static files
+static/
+
+# Uploaded files
+uploads/
+media/
+
+# Local SQLite or dev DBs
+*.sqlite3
+*.db
+
+# ---------------------
+# Solver / Optimization
+# ---------------------
+# Pulp / OR-Tools / CBC cache
+*.lp
+*.mps
+*.sol
+*.json.sol
+*.cbc
+*.tmp
+
+# ---------------------
+# Editors & OS files
+# ---------------------
+# VSCode
+.vscode/
+
+# PyCharm
+.idea/
+
+# MacOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Linux
+*~
+
+# ---------------------
+# Node / frontend (Filament dashboards if any)
+# ---------------------
+node_modules/
+npm-debug.log
+yarn-debug.log
+yarn-error.log
+
+# ---------------------
+# Additional project-specific
+# ---------------------
+# Local keys and secrets
+app/config/local_*
+secret_*.json
+*credentials*.json
+token.pkl
+
+# Caches
+.mypy_cache/
+.ruff_cache/
+.pytype/
+.dmypy.json
