@@ -174,8 +174,10 @@ def optimize_battery_operation(data: OptimizationRequest) -> Dict:
         "soc": soc_sol,
     }
 
-def run_dayahead_optimization(payload: DayAheadOptimizationRequest) -> DayAheadOptimizationResult:
-    # 1) Get timestamps + prices from ENTSO-E
+def run_dayahead_optimization(
+    payload: DayAheadOptimizationRequest,
+) -> DayAheadOptimizationResult:
+    # 1) Get timestamps + prices from ENTSO-E (already enforced to 96 points)
     timestamps_raw, prices = get_day_ahead_series(
         bidding_zone=payload.bidding_zone,
         date_str=payload.date,
@@ -185,43 +187,52 @@ def run_dayahead_optimization(payload: DayAheadOptimizationRequest) -> DayAheadO
     if n_prices == 0:
         raise ValueError("ENTSO-E returned 0 prices")
 
-    # 2) Compute resolution from timestamps
+    if n_prices != 96:
+        # Should not really happen anymore, get_day_ahead_series already enforces this.
+        raise ValueError(
+            f"ENTSO-E returned {n_prices} prices, expected 96 (15-min resolution)."
+        )
+
+    # 2) Compute resolution from timestamps (sanity check)
     if n_prices > 1:
         delta_t_entsoe = (timestamps_raw[1] - timestamps_raw[0]).total_seconds() / 3600.0
     else:
-        # Fallback if somehow only one point
-        delta_t_entsoe = payload.delta_t_hours or 1.0
+        delta_t_entsoe = 0.25  # fallback, shouldn't really happen
 
-    # 3) Decide final delta_t_hours
-    if payload.delta_t_hours is None:
-        delta_t_hours = delta_t_entsoe
-    else:
+    expected_dt = 0.25  # 15 minutes
+
+    # 3) Decide final delta_t_hours (must be 0.25)
+    if payload.delta_t_hours is not None:
         delta_t_hours = float(payload.delta_t_hours)
-        if abs(delta_t_hours - delta_t_entsoe) > 1e-6:
+        if abs(delta_t_hours - expected_dt) > 1e-6:
             raise ValueError(
-                f"delta_t_hours from payload ({delta_t_hours}) does not match "
-                f"ENTSO-E resolution ({delta_t_entsoe})."
+                f"delta_t_hours from payload ({delta_t_hours}) is not 0.25 as expected "
+                "pentru grid-ul de 96 × 15 minute."
             )
+    else:
+        delta_t_hours = expected_dt
 
-    # 4) Align pv_profile length to ENTSO-E horizon
+    # Cross-check with ENTSO-E resolution
+    if abs(delta_t_entsoe - expected_dt) > 1e-6:
+        raise ValueError(
+            f"ENTSO-E resolution is {delta_t_entsoe} h, but we expect 0.25 h "
+            "pentru setup-ul de day-ahead."
+        )
+
+    # 4) Validate pv_profile length: must be 96 as well
     pv = list(payload.pv_profile)
     n_pv = len(pv)
 
     if n_pv != n_prices:
-        # Simple heuristic for now: trim or pad at the end
-        # so the optimizer always sees arrays of the same length.
-        if n_pv > n_prices:
-            # too many PV points -> cut off the tail
-            pv = pv[:n_prices]
-        else:
-            # not enough PV points -> extend with last value (or 0 if empty)
-            last_val = pv[-1] if pv else 0.0
-            pv = pv + [last_val] * (n_prices - n_pv)
+        raise ValueError(
+            f"Lungimile nu se potrivesc: ENTSO-E a returnat {n_prices} prețuri, "
+            f"dar pv_profile are {n_pv} valori."
+        )
 
     # 5) Build internal optimization request
     opt_req = OptimizationRequest(
         prices=prices,
-        pv_profile=pv,          # 👈 use aligned pv, not original payload.pv_profile
+        pv_profile=pv,
         battery=payload.battery,
         delta_t_hours=delta_t_hours,
     )
@@ -237,7 +248,7 @@ def run_dayahead_optimization(payload: DayAheadOptimizationRequest) -> DayAheadO
         delta_t_hours=delta_t_hours,
         timestamps=timestamps,
         prices=prices,
-        pv_profile=payload.pv_profile,
+        pv_profile=pv,
         objective_value=raw_result["objective_value"],
         p_charge=raw_result["p_charge"],
         p_discharge=raw_result["p_discharge"],

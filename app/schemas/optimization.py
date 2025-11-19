@@ -2,6 +2,7 @@ from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
+
 class BatteryParams(BaseModel):
     capacity_kwh: float
     p_charge_max_kw: float
@@ -34,20 +35,24 @@ class DayAheadOptimizationRequest(BaseModel):
     bidding_zone: str = Field(..., example="10YRO-TEL------P")
     # folosim string, ca la endpointul ENTSO-E existent
     date: str = Field(..., example="2025-11-11")
-    pv_profile: List[float] = Field(..., description="Profil PV forecast")
+    pv_profile: List[float] = Field(
+        ...,
+        description="Profil PV forecast, 96 valori (15 minute) aliniate cu prețurile ENTSO-E",
+    )
     battery: BatteryParams
-    # dacă nu-l dai tu, îl calculăm automat din numărul de puncte (24h / N)
-    delta_t_hours: Optional[float] = Field(
-        None,
-        description="Dacă e null, se încalculează ca 24.0 / len(prices)",
+    # Pentru day-ahead folosim un grid fix de 96 × 15 minute => 0.25 h.
+    delta_t_hours: float = Field(
+        0.25,
+        description="Rezoluția orizontului (ore). Pentru day-ahead folosim 0.25 (96 × 15 minute).",
     )
 
 class DayAheadOptimizationResult(BaseModel):
     bidding_zone: str
     date: str
+    # întotdeauna 0.25 pentru day-ahead în setup-ul curent
     delta_t_hours: float
 
-    # NOU: un timestamp ISO pe fiecare pas de timp
+    # Timestamp ISO pe fiecare pas de timp (96 puncte)
     timestamps: List[str]
 
     prices: List[float]
@@ -109,3 +114,26 @@ class IntradayOptimizationResult(BaseModel):
     p_discharge: List[float]
     p_export: List[float]
     soc: List[float]
+
+class PlantDayAheadOptimizationRequest(BaseModel):
+    """
+    Request for optimizing a whole plant in day-ahead mode.
+
+    Laravel will typically fill this from solarplant_profiles.
+    We generate the 96-point PV profile server-side based on installed_power_kw.
+    """
+    bidding_zone: str = Field(..., example="10YRO-TEL------P")
+    date: str = Field(..., example="2025-11-09")
+
+    # Peak PV plant power (AC) in kW (e.g. 1000 for a 1 MW plant)
+    installed_power_kw: float = Field(
+        ...,
+        description="Installed PV capacity in kW, used to generate dummy 96-point PV profile.",
+    )
+
+    # Same structure as before; Laravel can map your solarplant_profiles row into this
+    battery: BatteryParams
+
+    # Forwarded into the underlying day-ahead optimization
+    debug: Optional[bool] = False
+
