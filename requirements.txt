@@ -1,5 +1,8 @@
 fastapi
 uvicorn[standard]
+pyppeteer
+beautifulsoup4
+psycopg2-binary
 pyomo
 pydantic
 python-dotenv

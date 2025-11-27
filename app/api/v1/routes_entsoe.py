@@ -1,8 +1,11 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from typing import List
+from datetime import datetime
 
-from app.entsoe.client import get_day_ahead_series, EntsoeClientError  # 👈 change here
+from app.entsoe.client import get_intraday_series
+from app.schemas.entsoe import IntradayPricesResponse
+from app.entsoe.client import get_day_ahead_series, EntsoeClientError
 
 
 router = APIRouter()
@@ -49,3 +52,32 @@ async def dayahead_prices(bidding_zone: str, date: str):
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Unexpected error: {e}")
+
+
+router = APIRouter(prefix="/entsoe", tags=["entsoe"])
+
+@router.get("/intraday-prices", response_model=IntradayPricesResponse)
+def intraday_prices(
+    bidding_zone: str = Query(...),
+    start: datetime = Query(...),
+    end: datetime = Query(...),
+):
+    (
+        timestamps,
+        prices,
+        resolution_minutes,
+        product_code,
+    ) = get_intraday_series(bidding_zone, start, end)
+
+    return IntradayPricesResponse(
+        bidding_zone=bidding_zone,
+        market="intraday",
+        product=product_code,
+        source="entsoe",
+        currency="EUR",
+        resolution_minutes=resolution_minutes,
+        start=start,
+        end=end,
+        timestamps=timestamps,
+        prices=prices,
+    )

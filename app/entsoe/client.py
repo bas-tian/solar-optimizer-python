@@ -1,6 +1,7 @@
 import requests
 from datetime import datetime, timedelta, timezone
 from lxml import etree
+from typing import List, Tuple
 
 from app.core.config import settings
 
@@ -138,3 +139,106 @@ def get_day_ahead_prices(bidding_zone: str, date_str: str) -> list[float]:
     """
     _, prices = get_day_ahead_series(bidding_zone, date_str)
     return prices
+
+    
+def format_entsoe_datetime(dt: datetime) -> str:
+    """Format datetime as ENTSO-E expects: YYYYMMDDHHMM"""
+    return dt.strftime("%Y%m%d%H%M")
+
+
+def get_intraday_series(
+    bidding_zone: str,
+    start: datetime,
+    end: datetime,
+) -> Tuple[List[datetime], List[float], int, str]:
+    """
+    Fetch intraday prices from ENTSO-E (DocumentType A13).
+    Returns:
+        timestamps: list[datetime]
+        prices: list[float]
+        resolution_minutes: int
+        product_code: str
+    """
+
+    if settings.entsoe_api_key is None:
+        raise RuntimeError("Missing ENTSOE_API_KEY")
+
+    url = "https://transparency.entsoe.eu/api"
+
+    params = {
+        "securityToken": settings.entsoe_api_key,
+        "documentType": "A13",       # Intraday prices
+        "in_Domain": bidding_zone,
+        "out_Domain": bidding_zone,
+        "periodStart": format_entsoe_datetime(start),
+        "periodEnd": format_entsoe_datetime(end),
+    }
+
+    resp = requests.get(url, params=params)
+    if resp.status_code != 200:
+        raise RuntimeError(f"ENTSO-E intraday HTTP {resp.status_code}: {resp.text}")
+
+    xml = resp.text
+
+    try:
+        root = etree.fromstring(xml.encode())
+    except Exception as e:
+        raise RuntimeError(f"Failed to parse ENTSO-E intraday XML: {e}\n{xml}")
+
+    ns = {
+        "ns": "urn:iec62325.351:tc57wg16:451-3:publicationdocument:7:3"
+    }
+
+    # Extract TimeSeries elements
+    ts_elements = root.findall(".//ns:TimeSeries", ns)
+    if not ts_elements:
+        raise RuntimeError("No TimeSeries found in intraday ENTSO-E response")
+
+    timestamps: List[datetime] = []
+    prices: List[float] = []
+    resolution_minutes = None
+    product_code = "A13"
+
+    for ts in ts_elements:
+        period = ts.find("ns:Period", ns)
+        if period is None:
+            continue
+
+        # resolution like "PT15M"
+        resolution_str = period.findtext("ns:resolution", namespaces=ns)
+        if resolution_str == "PT60M":
+            resolution_minutes = 60
+        elif resolution_str == "PT30M":
+            resolution_minutes = 30
+        else:
+            resolution_minutes = 15  # Default for most intraday areas
+
+        start_str = period.findtext("ns:timeInterval/ns:start", namespaces=ns)
+        if start_str is None:
+            continue
+
+        period_start = datetime.fromisoformat(start_str)
+
+        points = period.findall("ns:Point", ns)
+        for p in points:
+            position = int(p.findtext("ns:position", namespaces=ns))
+            price_str = p.findtext("ns:price.amount", namespaces=ns)
+
+            if price_str is None:
+                continue
+
+            price = float(price_str)
+
+            # Calculate timestamp = start + (position - 1) * resolution
+            ts_point = period_start + timedelta(minutes=resolution_minutes * (position - 1))
+
+            timestamps.append(ts_point)
+            prices.append(price)
+
+    if len(timestamps) == 0:
+        raise RuntimeError("ENTSO-E intraday returned no price points")
+
+    if len(timestamps) != len(prices):
+        raise RuntimeError("ENTSO-E intraday mismatch timestamps/prices length")
+
+    return timestamps, prices, resolution_minutes, product_code
