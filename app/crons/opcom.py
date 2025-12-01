@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from datetime import date
 
 import sys, os
@@ -87,14 +88,25 @@ def save_qh_list_to_db(qh_list):
 
 
 async def main():
+    logging.basicConfig(
+        filename="/Users/sb/Documents/WorkStuff/milpugi/solar-optimizer/opcom.log",
+        level=logging.INFO,
+        format="%(asctime)s - %(levelname)s - %(message)s"
+    )
+
+    logging.info("OPCOM - Script started")
+
     html = await fetch_opcom_15min_html()
-    print('started parsing data')
+    # print('started parsing data')
+    logging.info("OPCOM - Fetch completed")
     qh_list = parse_15min_table(html, delivery_day=date.today())
-    print('started insterting to db')
+    # print('started insterting to db')
     if len(qh_list) != 96:
         print(f"Warning: expected 96 QH, got {len(qh_list)}")
 
     save_qh_list_to_db(qh_list)
+    logging.info("OPCOM - Script finished")
+    # logging.error("Failed to parse table", exc_info=True)
 
 
 if __name__ == "__main__":
